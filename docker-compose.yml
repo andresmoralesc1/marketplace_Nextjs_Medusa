@@ -1,0 +1,100 @@
+version: "3.8"
+
+services:
+  # Medusa Backend
+  medusa:
+    image: medusajs/medusa:latest
+    container_name: medusa-marketplace
+    restart: unless-stopped
+    depends_on:
+      - postgres
+      - redis
+    environment:
+      DATABASE_URL: postgres://medusa:medusa_secret_pass@postgres:5432/medusa_db
+      REDIS_URL: redis://redis:6379
+      NODE_ENV: production
+      PORT: 9000
+      # JWT Configuration
+      COOKIES_SECRET: your_cookies_secret_here_min_32_chars
+      JWT_SECRET: your_jwt_secret_here_min_32_chars
+      # Admin CORS - permitido desde Vercel
+      ADMIN_CORS: https://medusa-marketplace.vercel.app,http://localhost:8000
+      # Store CORS - origen del storefront
+      STORE_CORS: https://medusa-marketplace.vercel.app,http://localhost:3000
+      # Database pool
+      DB_TLS: "false"
+      DB_USE_SSL: "false"
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./backend/medusa-config.js:/app/medusa-config.js:ro
+      - ./backend/src:/app/src:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # PostgreSQL
+  postgres:
+    image: postgres:15-alpine
+    container_name: medusa-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: medusa_db
+      POSTGRES_USER: medusa
+      POSTGRES_PASSWORD: medusa_secret_pass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U medusa -d medusa_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: medusa-redis
+    restart: unless-stopped
+    command: redis-server --save 60 1 --loglevel warning
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Caddy Server (HTTPS + Reverse Proxy)
+  caddy:
+    image: caddy:2-alpine
+    container_name: medusa-caddy
+    restart: unless-stopped
+    depends_on:
+      - medusa
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy_data:/data
+      - ./data/caddy_config:/config
+    environment:
+      - DOMAIN=api.tudominio.com
+    networks:
+      - default
+
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  default:
+    name: medusa-network

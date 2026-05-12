@@ -1,0 +1,53 @@
+# Marketplace API - Caddy Reverse Proxy
+# HTTPS automático con Let's Encrypt
+
+(api.tudominio.com) {
+    # Log de peticiones
+    log {
+        output file /var/log/caddy/access.log
+        format json
+    }
+
+    # Encabezados de seguridad
+    header {
+        # Seguridad
+        X-Frame-Options "SAMEORIGIN"
+        X-Content-Type-Options "nosniff"
+        X-XSS-Protection "1; mode=block"
+        Referrer-Policy "strict-origin-when-cross-origin"
+
+        # Headers para Medusa
+        Access-Control-Allow-Credentials "true"
+        Access-Control-Allow-Headers "Origin, Content-Type, Accept, Authorization"
+        Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+    }
+
+    # Proxy a Medusa (con timeout extendido para Jobs)
+    reverse_proxy medusa:9000 {
+        # Timeout configurables
+        transport http {
+            dial_timeout 30s
+            read_timeout 300s
+            write_timeout 300s
+        }
+
+        # Preserve headers originales
+        header_down X-Request-ID
+    }
+
+    # Opcional: WebSocket support (para futuras features)
+    handle /ws/* {
+        reverse_proxy medusa:9000
+    }
+}
+
+# Dominio principal con redirección a HTTPS
+https:// {
+    redir https://api.tudominio.com{uri}
+}
+
+http:// {
+    handle {
+        reverse_proxy medusa:9000
+    }
+}
